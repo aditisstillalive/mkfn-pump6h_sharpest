@@ -1,60 +1,34 @@
-// Baseline: equal weight. It buys each coin once, as soon as the size cap lets it buy a meaningful
-// amount, then holds: it never sells. The replay closes a position when its curve completes and
-// flattens whatever is left when the data ends (done). A house reference entry, shown on every
-// leaderboard and never prize-eligible.
+// Fast-Climb Graduation Rider: the entry for make.fun's pump.fun 6-hour paper sprint
+// (agent-fun/replay/v2, ranked by net PnL after every fee; the minimum bar is a 0.01 SOL round trip
+// on 20 coins and a drawdown of 50% or less).
 //
-// A coin becomes a candidate on the batch that carries its CreateEvent. It is decided once, on the
-// first batch from that one on where its size cap (state.maxBuyLamports: hello.caps
-// .max_order_bps_of_real_reserve of its real SOL reserve after the batch's trades) is at least
-// MIN_BUY_LAMPORTS (0.005 SOL). A fresh curve holds no real SOL, so the decision waits for trades.
-// On that batch it buys min(STAKE_LAMPORTS (0.05 SOL), the cap) when
-//   - held coins plus coins with a buy in flight stay under hello.caps.max_open_positions,
-//   - the reply stays within hello.caps.max_orders_per_batch, and
-//   - cash, less what orders in flight will take, covers the buy plus the transaction fees;
-// otherwise it skips the coin for good. A coin whose curve completes before its cap gets there is
-// dropped. Never more than one buy per coin, so a buy never meets the per-reply size cap of another.
-// Coins are taken in the order of the batch's events. Slippage is left wide open (MAX_SLIPPAGE_BPS =
-// 10_000) so a buy is never refused for the price moving in the latency: the baseline measures buying
-// every coin it can early, whatever the price does next.
+// The grader runs `node /bot/main.ts`: replay JSON lines in on stdin, orders out on stdout. No
+// network, no keys, no clock, no randomness, so both executions answer byte for byte alike.
 //
-// Laid out like an entrant's repository: run by the grader as `node /bot/main.ts` with this directory
-// mounted at /bot, the SDK shim vendored beside it (vendor/makefun-bot.ts is a byte-identical copy of
-// sdk/ts/makefun-bot.ts; tests/unit/baselines.test.ts keeps it so). sdk/python/example_equal_weight.py
-// is the same bot in Python and answers byte for byte alike (tests/integration/docker-python-sdk.test.ts).
+// Subsystems (src/): Tape folds trades into each coin's reserve path; Rider fires on a fast climb
+// into the upper curve and holds for completion; Quota keeps the 20-coin bar met with 0.012 SOL
+// probes; Governor marks the account and stops new rides inside the drawdown bar; Desk turns all of
+// it into orders, exits first. Settings come from tools/study.ts and tools/lab.ts over 16 real
+// six-hour windows, tuned on the 12 earliest and checked on the 4 latest.
 
-import { LAMPORTS_PER_SOL, runBot, type BuyInput } from './vendor/makefun-bot.ts';
+import { runBot } from './vendor/makefun-bot.ts';
+import { Desk, type DeskParams } from './src/desk.ts';
 
-const STAKE_LAMPORTS = LAMPORTS_PER_SOL / 20n;
-const MIN_BUY_LAMPORTS = LAMPORTS_PER_SOL / 200n;
-const MAX_SLIPPAGE_BPS = 10_000;
+export const PARAMS: DeskParams = {
+  rider: { level: 58, climb: 300, minAge: 30, minTop1: 0.03, maxTop1: 1, maxTop5: 1, stakeSol: 1.5, chase: 0.12, stop: 0.45, hold: 20_000, slippageBps: 2_500 },
+  quota: { coins: 24, probeSol: 0.012, hold: 12, gap: 150, maxOpen: 2, minRq: 3, maxRq: 25, minBuyers: 6 },
+  governor: { halt: 0.3, maxRideSol: 4 },
+};
 
-/** Coins created and not yet decided. */
-const candidates = new Set<string>();
+const desk = new Desk(PARAMS);
 
-await runBot({
-  onBatch(state, batch) {
-    const { caps } = state.hello;
-    const tx = state.txFeeLamports();
-    let free = state.freeCashLamports();
-    let slots = caps.max_open_positions - state.committedPositionCount();
-    const orders: BuyInput[] = [];
-    for (const e of batch.events) {
-      if (e.event === 'CreateEvent') candidates.add(e.mint);
-      if (!candidates.has(e.mint)) continue;
-      const curve = state.curves.get(e.mint);
-      if (curve === undefined || curve.complete) {
-        candidates.delete(e.mint);
-        continue;
-      }
-      const cap = state.maxBuyLamports(e.mint);
-      if (cap < MIN_BUY_LAMPORTS) continue;
-      candidates.delete(e.mint);
-      const amount = cap < STAKE_LAMPORTS ? cap : STAKE_LAMPORTS;
-      if (orders.length >= caps.max_orders_per_batch || slots <= 0 || free < amount + tx) continue;
-      orders.push({ side: 'buy', mint: e.mint, quote_lamports: amount, max_slippage_bps: MAX_SLIPPAGE_BPS });
-      free -= amount + tx;
-      slots -= 1;
-    }
-    return orders;
-  },
-});
+// import.meta.main is false only when a research tool imports this file for PARAMS
+if (import.meta.main !== false) {
+  await runBot({
+    onBatch: (state, batch) => desk.onBatch(state, batch),
+    onDone: (state, done) => {
+      const net = (Number(BigInt(done.account.cash_lamports) - BigInt(state.hello.capital.lamports)) / 1e9).toFixed(4);
+      console.error(`fast-climb rider: ${done.reason}, net ${net} SOL, worst drawdown ${desk.gov.worst.toFixed(3)}, ${JSON.stringify(desk.stats)}`);
+    },
+  });
+}
