@@ -78,6 +78,10 @@ export class Desk {
       const c = this.tape.apply(e, b.slot);
       if (c === undefined || e.event !== 'TradeEvent') continue;
       if (!touched.includes(c)) touched.push(c);
+    }
+    // triggers are judged on the slot's settled state: every event folded in, completions included
+    for (const c of touched) {
+      if (c.complete) continue;
       for (const lv of this.p.rider.levels) if (fires(c, this.p.rider, lv, b.slot) && !triggers.includes(c)) triggers.push(c);
     }
     this.gov.mark(this.#equity(s));
@@ -112,21 +116,23 @@ export class Desk {
       if (!held && !pendingOn(leg.mint) && (leg.exiting || (leg.spent === 0n && b.slot - leg.opened > 20))) this.#close(leg);
     }
 
-    // New rides (their first clip goes out with the builder below)
+    // New rides (their first clip goes out with the builder below). Room is measured on what the
+    // rides are worth now, plus buys in flight and stakes not yet built, against the high-water mark.
+    const rideCap = Math.min(this.p.governor.maxRideSol, this.p.governor.maxRideShare * this.gov.peak);
     for (const c of triggers) {
       if (this.legs.has(c.mint) || this.done.has(c.mint) || this.legs.size >= SLOTS) continue;
-      let rideCost = 0n;
-      for (const l of this.legs.values()) if (l.kind === 'ride') rideCost += l.target;
       const stake = this.p.rider.stakeSol * this.gov.scale();
-      const target = BigInt(Math.floor(Math.min(stake, this.p.governor.maxRideSol - Number(rideCost) / LAMPORTS) * LAMPORTS));
+      const target = BigInt(Math.floor(Math.min(stake, rideCap - this.#rideExposure(s)) * LAMPORTS));
       if (target < MIN_CLIP * 5n) continue;
       this.legs.set(c.mint, { mint: c.mint, kind: 'ride', opened: b.slot, target, spent: 0n, refPrice: c.price, filledAt: -1, exiting: false, why: '' });
       this.stats.rides++;
     }
 
-    // Builder: one clip per open ride per batch, under the depth cap and the chase limit
+    // Builder: one clip per open ride per batch, under the depth cap and the chase limit; none once
+    // the governor has halted
+    const halted = this.gov.scale() <= 0;
     for (const leg of this.legs.values()) {
-      if (leg.kind !== 'ride' || leg.exiting || out.length >= BUDGET) continue;
+      if (leg.kind !== 'ride' || leg.exiting || halted || out.length >= BUDGET) continue;
       let inFlight = 0n;
       for (const p of s.pending.values()) if (p.order.mint === leg.mint && p.order.side === 'buy') inFlight += BigInt(p.order.quote_lamports);
       const left = leg.target - leg.spent - inFlight;
@@ -143,7 +149,9 @@ export class Desk {
     const q = this.p.quota;
     let probesOpen = 0;
     for (const l of this.legs.values()) if (l.kind === 'probe') probesOpen++;
-    if (this.stats.probes < q.coins && b.slot - this.#lastProbe >= q.gap && probesOpen < q.maxOpen && probesOpen + 1 + Math.max(this.legs.size - probesOpen, RIDE_RESERVE) <= SLOTS && out.length < BUDGET) {
+    // counted on probes that made the round trip or still hold a filled or pending buy, so a probe
+    // whose buy failed or was rejected does not use up the quota
+    if (this.stats.probeTrips + probesOpen < q.coins && b.slot - this.#lastProbe >= q.gap && probesOpen < q.maxOpen && probesOpen + 1 + Math.max(this.legs.size - probesOpen, RIDE_RESERVE) <= SLOTS && out.length < BUDGET) {
       const lamports = BigInt(Math.round(q.probeSol * LAMPORTS));
       for (const c of touched) {
         if (this.legs.has(c.mint) || this.done.has(c.mint) || !probeable(c, q, b.slot)) continue;
@@ -191,6 +199,24 @@ export class Desk {
       }
     }
     void s;
+  }
+
+  /** SOL in rides: holdings marked into their curves, buys in flight, and stakes not yet built. */
+  #rideExposure(s: BotState): number {
+    let x = 0;
+    for (const l of this.legs.values()) {
+      if (l.kind !== 'ride') continue;
+      const h = s.positions.get(l.mint);
+      if (h !== undefined) x += Number(h.token_amount) * priceOf(s, l.mint) * (1 - SELL_FEE);
+      let inFlight = 0n;
+      for (const p of s.pending.values()) if (p.order.mint === l.mint && p.order.side === 'buy') inFlight += BigInt(p.order.quote_lamports);
+      x += Number(inFlight);
+      if (!l.exiting) {
+        const unbuilt = l.target - l.spent - inFlight;
+        if (unbuilt > 0n) x += Number(unbuilt);
+      }
+    }
+    return x / LAMPORTS;
   }
 
   #equity(s: BotState): number {

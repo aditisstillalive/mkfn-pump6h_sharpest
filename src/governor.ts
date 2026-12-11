@@ -5,8 +5,10 @@
 export interface GovernorParams {
   /** Fall from the high-water mark at which no new ride opens. */
   halt: number;
-  /** Most SOL of cost held in rides at once. */
+  /** Most SOL held in rides at once (marked value, buys in flight and unbuilt stakes). */
   maxRideSol: number;
+  /** Most of the high-water mark held in rides at once. */
+  maxRideShare: number;
 }
 
 export class Governor {
