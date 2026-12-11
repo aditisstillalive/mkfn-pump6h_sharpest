@@ -11,8 +11,8 @@
 import { concentration, type Coin } from './tape.ts';
 
 export interface RiderParams {
-  /** Real SOL reserve whose first crossing fires the ride. */
-  level: number;
+  /** Real SOL reserves whose first crossing fires a ride: a coin that misses the filters at one level may pass them at the next. */
+  levels: number[];
   /** Most slots from first standing at two thirds of the level to the level. */
   climb: number;
   /** Fewest slots since launch: launches bundled into a few slots are not rides. */
@@ -30,6 +30,8 @@ export interface RiderParams {
   stakeSol: number;
   /** Stop building once the price is this far above the trigger price. */
   chase: number;
+  /** Sell everything once the price reaches this multiple of the average entry (0 = hold for completion). */
+  take: number;
   /** Sell everything once the price falls this far below the average entry. */
   stop: number;
   /** Slots a ride may last before it is closed. */
@@ -39,14 +41,17 @@ export interface RiderParams {
 }
 
 /** The reserve at which a coin's climb clock starts, for a ride level. */
-export const climbFrom = (p: RiderParams): number => Math.round(p.level * (2 / 3) * 100) / 100;
+export const climbFrom = (level: number): number => Math.round(level * (2 / 3) * 100) / 100;
 
-/** True on the batch a coin first reaches the ride level, if the climb and age filters pass. */
-export function fires(c: Coin, p: RiderParams, slot: number): boolean {
-  const at = c.reached.get(p.level);
+/** Every reserve level the tape must stamp for these settings. */
+export const watchLevels = (p: RiderParams): number[] => p.levels.flatMap((lv) => [climbFrom(lv), lv]);
+
+/** True on the batch a coin first reaches a ride level, if the climb, age and holder filters pass. */
+export function fires(c: Coin, p: RiderParams, level: number, slot: number): boolean {
+  const at = c.reached.get(level);
   if (at !== slot || c.complete) return false;
   if (slot - c.born < p.minAge) return false;
-  const from = c.reached.get(climbFrom(p));
+  const from = c.reached.get(climbFrom(level));
   if (from === undefined || slot - from > p.climb) return false;
   const k = concentration(c);
   return k.top1 >= p.minTop1 && k.top1 <= p.maxTop1 && k.top5 <= p.maxTop5;

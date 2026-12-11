@@ -14,7 +14,7 @@ no keys, no clock, no randomness: both executions reproduce byte for byte.
 | Subsystem | File | What it does |
 | --- | --- | --- |
 | Tape | `src/tape.ts` | each coin's reserve path, peak, first-reach slot of watched levels, buyers, every wallet's token bag |
-| Rider | `src/rider.ts` | fires on a coin's first crossing of 58 SOL reached from 2/3 of that within 300 slots, with a real top holder; holds for completion |
+| Rider | `src/rider.ts` | fires on a coin's first crossing of 58 SOL reached from 2/3 of that within 300 slots, with a real top holder; banks at 1.32x (about 72 SOL), else completion, a -50% stop or a time limit |
 | Quota | `src/quota.ts` | 0.012 SOL probes on 24 trading coins keep the 20-coin bar met for ~0.01 SOL |
 | Governor | `src/governor.ts` | marks the account as the replay does; shrinks and then halts new rides inside the drawdown bar |
 | Desk | `src/desk.ts` | legs, fills, and each batch's 16-order budget: exits, then clips under the 1% depth cap, then rides, then a probe |
@@ -31,18 +31,40 @@ Dec 10). Settings are tuned on the 12 earliest and checked on the 4 latest (Nov 
 - Two earlier bots tuned on the dev day alone made +12 to +16 SOL there and lost on most later
   windows: the dev day is a regime of its own.
 - Following wallets that made money before loses out of sample: their edge is speed.
+- Rides fail in two ways: coins that stall at 70-80 SOL and are dumped, and coins carried up by many
+  tiny wallets (top holder under ~3%: a sybil pump, sold together). Banking at 1.32x, before the
+  stall zone, is what turned the rider positive; completions from 58 SOL pay only ~1.2-1.5x after
+  latency, own impact and fees.
+- Larger stakes lose more than they gain: building and selling 3 SOL moves a 60 SOL curve against you.
 
-## Results (pass 1)
+## Results
 
 Lab = the kit's engine port on each window (`node tools/lab.ts <kit> <windows>`), net SOL.
+In-sample = the 12 windows from Nov 2 to Nov 28 08:00; held out = the 4 from Nov 28 17:00 to Dec 10.
 
-| Set | Windows | Total | Mean | Positive |
-| --- | --- | --- | --- | --- |
-| In-sample (Nov 2 to Nov 28 08:00) | 12 | +2.82 | +0.235 | 5 |
-| Held out (Nov 28 17:00 to Dec 10) | 4 | -0.77 | -0.192 | 2 |
+| Pass | In-sample total / mean | Held-out total / mean | Windows > 0 | Windows > +1 SOL | Worst | Max DD |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1: hold for completion, 1.5 SOL | +2.82 / +0.24 | -0.77 / -0.19 | 7 | 4 | -1.47 | 0.23 |
+| 2: bank at 1.32x, 2 SOL, 4.5 SOL ride cap | +9.69 / +0.81 | +1.72 / +0.43 | 9 | 8 | -1.81 | 0.19 |
 
-Bar met on 16 of 16 windows, max drawdown 0.23. Kit grader (`grade-local --driver docker`) on the
-24-hour dev day: net -0.36 SOL, 33 coins with a round trip, max drawdown 0.20, reproduced byte for byte.
+Pass 2 per window:
+
+| Window | dev-s1 | dev-s2 | dev-s3 | dev-s4 | 11-24 | 11-25 | 11-26 | 11-27 s1 | 11-27 s2 | 11-27 s3 | 11-27 s4 | 11-28 a | **11-28 b** | **12-01** | **12-03** | **12-10** |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Net SOL | -0.02 | +1.16 | +1.46 | +1.32 | -0.21 | +1.30 | -1.44 | -0.97 | -0.01 | +5.28 | +1.08 | +0.75 | -0.54 | +2.62 | -1.81 | +1.45 |
+
+Bold = held out. Bar met on 16 of 16 windows (21+ coins with a round trip each). The 1.32x take was
+the in-sample optimum (1.25-1.4 all improve on both sets); stake 2 SOL was taken over 2.5 for a
+smaller worst window. Most of a window's PnL comes from one to three rides: this is a
+right-tailed strategy, sized so that every open ride dumped at once stays inside the 50% bar.
+
+Kit grader (`grade-local --driver docker`, 24-hour dev day): pass 1 net -0.36 SOL. Pass 2 net
++3.96 SOL (90% interval +0.81 to +7.28), +2.02 without its 3 best coins, +3.37 at twice the fees,
+33 coins with a round trip, max drawdown 0.09, reproduced byte for byte. On the kit's 20 stress
+copies (each coin stitched from other coins' trade blocks, so no run carries on inside a coin) it
+loses: median -2.14, p10 -2.86, p90 +0.59 SOL, 16 of 20 below zero, drawdown inside the bar. A ride
+strategy needs continuation inside a coin, which those copies remove by construction; the real
+windows above are the test that counts.
 
 ## Run it
 

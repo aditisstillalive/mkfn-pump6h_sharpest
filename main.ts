@@ -5,22 +5,39 @@
 // The grader runs `node /bot/main.ts`: replay JSON lines in on stdin, orders out on stdout. No
 // network, no keys, no clock, no randomness, so both executions answer byte for byte alike.
 //
-// Subsystems (src/): Tape folds trades into each coin's reserve path; Rider fires on a fast climb
-// into the upper curve and holds for completion; Quota keeps the 20-coin bar met with 0.012 SOL
-// probes; Governor marks the account and stops new rides inside the drawdown bar; Desk turns all of
-// it into orders, exits first. Settings come from tools/study.ts and tools/lab.ts over 16 real
-// six-hour windows, tuned on the 12 earliest and checked on the 4 latest.
+// Subsystems (src/): Tape folds trades into each coin's reserve path and wallet bags; Rider fires
+// on a fast climb into the upper curve and banks the run before the 70-80 SOL zone where most
+// near-graduates are dumped; Quota keeps the 20-coin bar met with 0.012 SOL probes; Governor marks
+// the account and stops new rides inside the drawdown bar; Desk turns it all into orders, exits
+// first. Settings come from tools/sweep.ts over 16 real six-hour windows (12 earliest tuned, 4
+// latest held out), each kept only on a plateau of its neighbours.
 
 import { runBot } from './vendor/makefun-bot.ts';
 import { Desk, type DeskParams } from './src/desk.ts';
 
 export const PARAMS: DeskParams = {
-  rider: { level: 58, climb: 300, minAge: 30, minTop1: 0.03, maxTop1: 1, maxTop5: 1, stakeSol: 1.5, chase: 0.12, stop: 0.45, hold: 20_000, slippageBps: 2_500 },
+  // RIDER: first crossing of 58 SOL (plateau 58-62), from 38.67 SOL within 300 slots, 30+ slots after
+  // launch, top wallet holding 3%+ of the circulating tokens. 2 SOL built in clips; out at 1.32x
+  // (plateau 1.25-1.4: about 72 SOL of reserve), at -50%, after 20,000 slots, or by completion.
+  rider: { levels: [58], climb: 300, minAge: 30, minTop1: 0.03, maxTop1: 1, maxTop5: 1, stakeSol: 2, chase: 0.12, take: 1.32, stop: 0.5, hold: 20_000, slippageBps: 2_500 },
+  // QUOTA: 24 probes of 0.012 SOL on coins trading between 3 and 25 SOL, one per 150 slots.
   quota: { coins: 24, probeSol: 0.012, hold: 12, gap: 150, maxOpen: 2, minRq: 3, maxRq: 25, minBuyers: 6 },
-  governor: { halt: 0.3, maxRideSol: 4 },
+  // GOVERNOR: at most 4.5 SOL in rides, so even every open ride dumped to zero stays under the 50%
+  // bar; new rides shrink with the fall from the high-water mark and stop at 30%.
+  governor: { halt: 0.3, maxRideSol: 4.5 },
 };
 
-const desk = new Desk(PARAMS);
+/** The bar the settings must keep: 20 coins with a 0.01 SOL round trip, drawdown 50% or less. */
+function audit(p: DeskParams): DeskParams {
+  const q = { ...p.quota, coins: Math.max(p.quota.coins, 22), probeSol: Math.max(p.quota.probeSol, 0.011) };
+  const g = { halt: Math.min(p.governor.halt, 0.35), maxRideSol: Math.min(p.governor.maxRideSol, 4.5) };
+  const r = { ...p.rider, stakeSol: Math.min(p.rider.stakeSol, g.maxRideSol) };
+  const fixed = JSON.stringify(q) !== JSON.stringify(p.quota) || JSON.stringify(g) !== JSON.stringify(p.governor) || r.stakeSol !== p.rider.stakeSol;
+  if (fixed) console.error('fast-climb rider: settings clamped to keep the minimum bar');
+  return { rider: r, quota: q, governor: g };
+}
+
+const desk = new Desk(audit(PARAMS));
 
 // import.meta.main is false only when a research tool imports this file for PARAMS
 if (import.meta.main !== false) {

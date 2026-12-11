@@ -6,7 +6,7 @@
 import type { Batch, BotState, OrderInput } from '../vendor/makefun-bot.ts';
 import { Governor, type GovernorParams } from './governor.ts';
 import { probeable, type QuotaParams } from './quota.ts';
-import { climbFrom, fires, type RiderParams } from './rider.ts';
+import { fires, watchLevels, type RiderParams } from './rider.ts';
 import { LAMPORTS, Tape, type Coin } from './tape.ts';
 
 export interface DeskParams {
@@ -42,6 +42,7 @@ export interface DeskStats {
   probes: number;
   completes: number;
   stops: number;
+  takes: number;
   timeouts: number;
   probeTrips: number;
   rejected: number;
@@ -59,13 +60,13 @@ export class Desk {
   readonly legs = new Map<string, Leg>();
   /** Coins already traded: never opened twice. */
   readonly done = new Set<string>();
-  readonly stats: DeskStats = { rides: 0, probes: 0, completes: 0, stops: 0, timeouts: 0, probeTrips: 0, rejected: 0, failed: 0 };
+  readonly stats: DeskStats = { rides: 0, probes: 0, completes: 0, stops: 0, takes: 0, timeouts: 0, probeTrips: 0, rejected: 0, failed: 0 };
   readonly p: DeskParams;
   #lastProbe = -1e12;
 
   constructor(p: DeskParams) {
     this.p = p;
-    this.tape = new Tape([climbFrom(p.rider), p.rider.level]);
+    this.tape = new Tape(watchLevels(p.rider));
     this.gov = new Governor(p.governor);
   }
 
@@ -77,7 +78,7 @@ export class Desk {
       const c = this.tape.apply(e, b.slot);
       if (c === undefined || e.event !== 'TradeEvent') continue;
       if (!touched.includes(c)) touched.push(c);
-      if (fires(c, this.p.rider, b.slot) && !triggers.includes(c)) triggers.push(c);
+      for (const lv of this.p.rider.levels) if (fires(c, this.p.rider, lv, b.slot) && !triggers.includes(c)) triggers.push(c);
     }
     this.gov.mark(this.#equity(s));
 
@@ -96,7 +97,9 @@ export class Desk {
       if (!leg.exiting && held) {
         if (leg.kind === 'ride') {
           const entry = Number(h.cost_lamports) / Number(h.token_amount);
-          if (priceOf(s, leg.mint) <= entry * (1 - this.p.rider.stop)) this.#exit(leg, 'stop');
+          const px = priceOf(s, leg.mint);
+          if (px <= entry * (1 - this.p.rider.stop)) this.#exit(leg, 'stop');
+          else if (this.p.rider.take > 0 && px >= entry * this.p.rider.take) this.#exit(leg, 'take');
           else if (b.slot - leg.opened >= this.p.rider.hold) this.#exit(leg, 'timeout');
         } else if (leg.filledAt >= 0 && b.slot - leg.filledAt >= this.p.quota.hold) this.#exit(leg, 'probe');
       }
@@ -160,6 +163,7 @@ export class Desk {
     leg.why = why;
     if (why === 'stop') this.stats.stops++;
     else if (why === 'timeout') this.stats.timeouts++;
+    else if (why === 'take') this.stats.takes++;
   }
 
   #close(leg: Leg): void {
