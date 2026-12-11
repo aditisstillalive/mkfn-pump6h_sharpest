@@ -47,12 +47,19 @@ In-sample = the 12 windows from Nov 2 to Nov 28 08:00; held out = the 4 from Nov
 | 1: hold for completion, 1.5 SOL | +2.82 / +0.24 | -0.77 / -0.19 | 7 | 4 | -1.47 | 0.23 |
 | 2: bank at 1.32x, 2 SOL, 4.5 SOL ride cap | +9.69 / +0.81 | +1.72 / +0.43 | 9 | 8 | -1.81 | 0.19 |
 | 3: review fixes (quota on trips, marked ride cap, settled-slot trigger) | +10.06 / +0.84 | +0.94 / +0.23 | 10 | 7 | -1.81 | 0.19 |
+| 4: trigger needs the settled reserve still at the level; 40% ride share | +10.30 / +0.86 | +0.28 / +0.07 | 10 | 7 | -1.81 | 0.19 |
 
-Pass 3 per window:
+Pass 4 per window:
 
 | Window | dev-s1 | dev-s2 | dev-s3 | dev-s4 | 11-24 | 11-25 | 11-26 | 11-27 s1 | 11-27 s2 | 11-27 s3 | 11-27 s4 | 11-28 a | **11-28 b** | **12-01** | **12-03** | **12-10** |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Net SOL | -0.02 | +1.14 | +1.45 | +1.31 | -0.24 | +1.29 | -1.44 | +0.02 | -0.02 | +5.28 | +0.55 | +0.75 | -0.54 | +1.85 | -1.81 | +1.44 |
+| Net SOL | -0.02 | +1.14 | +1.45 | +2.31 | -0.24 | +1.29 | -1.72 | +0.02 | -0.02 | +4.81 | +0.55 | +0.75 | -1.20 | +1.85 | -1.81 | +1.44 |
+
+Pass 4 drops rides on coins that crossed 58 SOL and fell back below it within the same slot (they
+were bought at the post-dump price). That removed one ride in each of four windows: +1.00 on
+dev-s4, -0.28, -0.47 and -0.66 on the other three, -0.41 SOL in all. The fix is kept because the
+rule is meant to buy a coin standing at the level; four trades are too few to call those rides an
+edge. A 40% ride share (was 45%) changed no window: the 4.5 SOL cap binds first.
 
 Bold = held out. Bar met on 16 of 16 windows (26+ coins with a round trip each).
 
@@ -61,11 +68,11 @@ stake, levels), so they informed those choices and the held-out totals above fla
 1.32x take was also the in-sample optimum (1.25-1.4 all improve on both sets), but read the
 held-out numbers as a sanity check, not an unbiased forecast.
 
-Stake A/B after the review fixes (all 16 windows):
+Stake A/B after pass 4 (all 16 windows):
 
 | Stake | Windows > 0 | Windows > +1 SOL | Worst window | Worst drawdown |
 | --- | --- | --- | --- | --- |
-| 1.5 SOL | 11 | 4 | -1.36 | 0.150 |
+| 1.5 SOL | 11 | 5 | -1.37 | 0.150 |
 | **2 SOL (chosen)** | 10 | 7 | -1.81 | 0.192 |
 | 2.5 SOL | 10 | 7 | -2.25 | 0.238 |
 
@@ -76,7 +83,9 @@ right-tailed strategy, sized so that every open ride dumped at once stays inside
 Kit grader (`grade-local --driver docker`, 24-hour dev day): pass 1 net -0.36 SOL. Pass 2 net
 +3.96 SOL (90% interval +0.81 to +7.28), +2.02 without its 3 best coins, +3.37 at twice the fees,
 33 coins with a round trip, max drawdown 0.09, reproduced byte for byte. Pass 3: +3.96 SOL, 36 coins,
-max drawdown 0.09, reproduced byte for byte. On the kit's 20 stress
+max drawdown 0.09, reproduced byte for byte. Pass 4: +4.95 SOL (90% interval +2.42 to +7.96), +3.00
+without its 3 best coins, +4.38 at twice the fees, 35 coins with a round trip, max drawdown 0.07,
+reproduced byte for byte. On the kit's 20 stress
 copies (each coin stitched from other coins' trade blocks, so no run carries on inside a coin) it
 loses: median -2.14, p10 -2.86, p90 +0.59 SOL, 16 of 20 below zero, drawdown inside the bar. A ride
 strategy needs continuation inside a coin, which those copies remove by construction; the real

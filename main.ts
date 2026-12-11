@@ -7,7 +7,7 @@
 //
 // Subsystems (src/): Tape folds trades into each coin's reserve path and wallet bags; Rider fires
 // on a fast climb into the upper curve and banks the run before the 70-80 SOL zone where most
-// near-graduates are dumped; Quota keeps the 20-coin bar met with 0.012 SOL probes; Governor marks
+// near-graduates are dumped; Quota keeps the 20-coin bar met with 0.015 SOL probes (26 targeted); Governor marks
 // the account and stops new rides inside the drawdown bar; Desk turns it all into orders, exits
 // first. Settings come from tools/sweep.ts over 16 real six-hour windows (12 earliest tuned, 4
 // latest held out), each kept only on a plateau of its neighbours.
@@ -24,9 +24,9 @@ export const PARAMS: DeskParams = {
   // each, so the sell still clears 0.01 SOL after a 30% dip. Coins trading between 3 and 25 SOL.
   quota: { coins: 26, probeSol: 0.015, hold: 12, gap: 150, maxOpen: 2, minRq: 3, maxRq: 25, minBuyers: 6 },
   // GOVERNOR: rides marked at their curve price, plus buys in flight and unbuilt stakes, stay under
-  // 4.5 SOL and 45% of the high-water mark, so every open ride dumped to zero stays under the 50%
+  // 4.5 SOL and 40% of the high-water mark, so every open ride dumped to zero stays under the 50%
   // bar; new rides shrink with the fall from the high-water mark and stop, clips included, at 30%.
-  governor: { halt: 0.3, maxRideSol: 4.5, maxRideShare: 0.45 },
+  governor: { halt: 0.3, maxRideSol: 4.5, maxRideShare: 0.4 },
 };
 
 /** The bar the settings must keep: 20 coins with a 0.01 SOL round trip, drawdown 50% or less. */

@@ -49,7 +49,9 @@ export const watchLevels = (p: RiderParams): number[] => p.levels.flatMap((lv) =
 /** True on the batch a coin first reaches a ride level, if the climb, age and holder filters pass. */
 export function fires(c: Coin, p: RiderParams, level: number, slot: number): boolean {
   const at = c.reached.get(level);
-  if (at !== slot || c.complete) return false;
+  // reached[] stamps the first crossing; the settled reserve must still be at the level, or a coin
+  // that spiked through it and dumped back in the same slot would be bought at the post-dump price
+  if (at !== slot || c.complete || c.rq < level) return false;
   if (slot - c.born < p.minAge) return false;
   const from = c.reached.get(climbFrom(level));
   if (from === undefined || slot - from > p.climb) return false;
