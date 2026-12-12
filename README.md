@@ -91,6 +91,32 @@ loses: median -2.14, p10 -2.86, p90 +0.59 SOL, 16 of 20 below zero, drawdown ins
 strategy needs continuation inside a coin, which those copies remove by construction; the real
 windows above are the test that counts.
 
+### A truly unseen window, and the dip-buying alternative
+
+The e919cc81 sprint's final window (Dec 11 18:25 to Dec 12 00:26 UTC) was published after every
+setting here was fixed, so no tuning saw it. The pass-4 bot nets **+1.04 SOL** on it in the lab
+(6 rides, 32 coins with a round trip, max drawdown 0.13). Across all 17 windows the total is
++11.62 SOL, 11 of 17 windows are above 0, and the bar is met in all 17.
+
+Most of the top public titles of that final describe buying dips on mature curves and selling near
+completion. `tools/dips.ts` scores that idea, written from the description alone: a coin whose
+reserve has peaked at `proven` SOL or more, bought when the reserve falls `dip` below that peak
+(above a floor), and exited at a reserve target near completion, a take-profit, a stop or a time
+limit. Re-entries model the pyramid. Units are stakes, net of fees, without price impact; the
+rider on the same scale makes +2.97 over 17 windows and is above 0 in 11.
+
+| Dip family (proven / dip / floor / exit) | 17-window total | Windows > 0 | Unseen window |
+| --- | --- | --- | --- |
+| Best total of about 750 settings (50 / 0.25 / 0.7 / reserve 75) | +3.61 | 9 | -1.0 |
+| Positive on the unseen window (70 / 0.25 / 0.4 / 1.2x) | +2.19 | 9 | +0.3 |
+| Same with 3 re-entries (pyramid) | +1.37 | 8 | -0.4 |
+| Rider, pass-4 settings | +2.97 | 11 | +0.1 |
+
+The best dip setting is the maximum of a large grid, and it barely tops the rider's single
+setting while losing on the unseen window. Every dip setting that does well on the unseen window
+is below the rider over the 17. Re-entries make it worse. No dip variant beats the rider across
+all windows, so none was built into the entry.
+
 ## Run it
 
 ```sh
@@ -98,7 +124,7 @@ node main.ts   # reads the replay's JSON lines on stdin, answers orders on stdou
 ```
 
 Research tools (never run by the entry) take the unpacked kit and a folder of window directories:
-`tools/study.ts`, `tools/features.ts`, `tools/wallets.ts`, `tools/lab.ts`.
+`tools/study.ts`, `tools/features.ts`, `tools/wallets.ts`, `tools/lab.ts`, `tools/dips.ts`.
 
 ## License
 
